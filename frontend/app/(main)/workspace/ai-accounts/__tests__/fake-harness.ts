@@ -11,6 +11,8 @@ type Json = Record<string, unknown>;
 export interface FakeFailure {
   statusCode: number;
   message: string;
+  /** Node's `error.code`, when the failure names one. */
+  code?: string;
 }
 
 export interface FakeState {
@@ -239,7 +241,7 @@ const LATER = '2026-10-04T10:00:00.000Z';
 
 const lastFour = (value: string): string => (value.length >= 16 ? value.slice(-4) : '');
 
-const refuse = (statusCode: number, message: string) => ({ type: 'ERR', statusCode, message });
+const refuse = (statusCode: number, message: string, code?: string) => ({ type: 'ERR', statusCode, message, ...(code ? { code } : {}) });
 
 /** Recomputes each row's outcome from the stored policy, as Node's `rowOutcome` does. */
 function withOutcomes(access: Json): Json {
@@ -345,7 +347,7 @@ export function installFake(
     const path = url.slice(BASE.length);
     const failure = state.fail[`${method} ${path}`];
     if (method === 'GET' && state.hold) await state.hold;
-    if (failure) throw refuse(failure.statusCode, failure.message);
+    if (failure) throw refuse(failure.statusCode, failure.message, failure.code);
 
     // WP-23: the org's data region, as Node answers before the org's first agent run.
     if (method === 'GET' && path === '/model-accounts/access') return { data: withOutcomes(state.access) };

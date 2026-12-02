@@ -40,7 +40,13 @@ beforeEach(() => {
 
 describe('ModelAccountsApi', () => {
   it.each([
-    ['503 on a read', refused(503, 'store down'), false, { kind: 'unavailable', status: 503, message: 'store down' }],
+    // A 5xx's words show only with a code of the route's own; else the section's outage copy says more.
+    ['503 on a read, no code', refused(503, 'store down'), false, { kind: 'unavailable', status: 503, message: null }],
+    ['503 with its own code', { ...refused(503, 'Model accounts are paused for maintenance.'), code: 'MODEL_ACCOUNTS_PAUSED' }, false, {
+      kind: 'unavailable',
+      status: 503,
+      message: 'Model accounts are paused for maintenance.',
+    }],
     ['no response (network)', refused(undefined, 'Network error'), false, { kind: 'unavailable', status: null, message: null }],
     ['403', refused(403, 'Model settings are managed by the user'), true, {
       kind: 'forbidden',
@@ -54,7 +60,8 @@ describe('ModelAccountsApi', () => {
       message: 'apiKey: This is not an OpenAI API key.',
     }],
     ['404', refused(404, 'gone'), true, { kind: 'not_found', status: 404, message: 'gone' }],
-    ['500', refused(500, 'boom'), false, { kind: 'failed', status: 500, message: 'boom' }],
+    ['500, no code', refused(500, 'boom'), false, { kind: 'failed', status: 500, message: null }],
+    ['500, class-only code', { ...refused(500, 'boom'), code: 'HTTP_INTERNAL_SERVER_ERROR' }, false, { kind: 'failed', status: 500, message: null }],
   ])('AC-4: %s', (_name, error, write, expected) => {
     expect(toAccountsError(error, write)).toEqual(expected);
   });

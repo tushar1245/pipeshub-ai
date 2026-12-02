@@ -204,13 +204,47 @@ function toCodingEngineError(error: unknown): AccountsError {
 function serverReason(processed: Partial<ProcessedError> | null, status: number | null): string | null {
   if (status === null || typeof processed?.message !== 'string') return null;
   const original: unknown = processed.originalError;
+  let words: string | null = processed.message;
+  let body: unknown;
   if (isObject(original) && (isObject(original.response) || original.isAxiosError === true)) {
-    // A real answer: only words its body carried, never a sentence the client filled in for an empty one.
-    const body = isObject(original.response) ? original.response.data : undefined;
-    if (extractApiErrorMessage(body) === null) return null;
+    // A real answer: only words its body carried, never a sentence the client filled in for an empty one
+    // (processError puts its own "You do not have permission…" over a body whose words sit in `detail` or `errors`).
+    body = isObject(original.response) ? original.response.data : undefined;
+    words = extractApiErrorMessage(body);
+    if (words === null) return null;
   }
-  const message = getUserFacingErrorMessage(processed, '').trim();
-  return message === '' || message === ADMIN_REQUIRED ? null : message;
+  const message = getUserFacingErrorMessage({ message: words }, '').trim();
+  if (message === '' || message === ADMIN_REQUIRED) return null;
+  // A 5xx says why only when it names its reason in a code; else the section's own outage copy says more.
+  if (status >= 500 && (isStockServerFailure(message) || !namesItsReason(processed.code, body))) return null;
+  return message;
+}
+
+/**
+ * Node's sentences for "it broke on our side" (error.middleware's plumbing line and reader-friendly's
+ * `serverFailureMessage`). They say less than a page's own outage copy, which also says nothing was changed.
+ */
+export function isStockServerFailure(message: string): boolean {
+  return /^Something went wrong (?:on PipesHub's side|while PipesHub tried to )/.test(message.trim());
+}
+
+/** Codes that only repeat a 5xx's HTTP class, so say nothing about why. */
+const CLASS_ONLY_CODES: ReadonlySet<string> = new Set([
+  'INTERNAL_ERROR',
+  'MIDDLEWARE_ERROR',
+  'HTTP_INTERNAL_SERVER_ERROR',
+  'HTTP_NOT_IMPLEMENTED',
+  'HTTP_BAD_GATEWAY',
+  'HTTP_SERVICE_UNAVAILABLE',
+  'HTTP_GATEWAY_TIMEOUT',
+]);
+
+/** A relayed `reasonCode`, or a code of the route's own (not the HTTP class). */
+function namesItsReason(code: unknown, body: unknown): boolean {
+  const error = isObject(body) && isObject(body.error) ? body.error : null;
+  if (typeof error?.reasonCode === 'string' && error.reasonCode !== '') return true;
+  const own = typeof code === 'string' && code !== '' ? code : typeof error?.code === 'string' ? error.code : '';
+  return own !== '' && !CLASS_ONLY_CODES.has(own);
 }
 
 /**

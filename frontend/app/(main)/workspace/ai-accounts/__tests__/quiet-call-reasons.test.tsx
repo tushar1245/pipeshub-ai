@@ -59,7 +59,7 @@ describe('toAccountsError keeps the reason for every kind', () => {
     ['500', 500, false, 'failed'],
     ['503', 503, false, 'unavailable'],
   ])('E8-1: %s keeps the message and the reference', (_name, status, write, kind) => {
-    const error = toAccountsError(node(status, 'HTTP_X', 'Model settings are managed by your IT team.'), write);
+    const error = toAccountsError(node(status, 'HTTP_AGENT_HARNESS_MODEL_SETTINGS_MANAGED', 'Model settings are managed by your IT team.'), write);
     expect(error).toEqual({ kind, status, message: 'Model settings are managed by your IT team.', requestId: 'req-7f3a' });
   });
 
@@ -84,6 +84,70 @@ describe('toAccountsError keeps the reason for every kind', () => {
   });
 });
 
+describe('a 5xx keeps the section\'s outage copy unless it names its reason', () => {
+  const STOCK_PLUMBING =
+    "Something went wrong on PipesHub's side. Please try again; if it keeps happening, ask your admin for help.";
+  const STOCK_UPSTREAM =
+    'Something went wrong while PipesHub tried to read the model accounts. Please try again in a moment; if it keeps happening, ask your admin to check the services page.';
+
+  it.each([
+    ['plumbing (INTERNAL_ERROR)', 500, 'INTERNAL_ERROR', STOCK_PLUMBING],
+    ['upstream 502, class-only code', 502, 'HTTP_BAD_GATEWAY', STOCK_UPSTREAM],
+    ['503, class-only code', 503, 'HTTP_SERVICE_UNAVAILABLE', "We couldn't reach PipesHub's database just now. Please try again in a few seconds."],
+    ['500, class-only code', 500, 'HTTP_INTERNAL_SERVER_ERROR', 'The model accounts could not be read.'],
+  ])('E8-9: %s keeps no message', (_name, status, code, message) => {
+    expect(toAccountsError(node(status, code, message))).toMatchObject({ message: null, requestId: 'req-7f3a' });
+  });
+
+  it('E8-9: Node\'s stock sentence stays out even beside a relayed reasonCode or a route code', () => {
+    const relayed = answered(502, { error: { code: 'HTTP_BAD_GATEWAY', message: STOCK_UPSTREAM, reasonCode: 'discovery_failed', requestId: 'r' } });
+    expect(toAccountsError(relayed).message).toBeNull();
+    expect(toAccountsError(node(500, 'HTTP_AGENT_HARNESS_X', STOCK_PLUMBING)).message).toBeNull();
+  });
+
+  it('E8-9: a 5xx with a code of its own and its own words shows them', () => {
+    const coded = answered(503, {
+      error: { code: 'HTTP_SERVICE_UNAVAILABLE', reasonCode: 'engine_paused', message: 'Coding engines are paused by your admin.', requestId: 'r' },
+    });
+    expect(toAccountsError(coded)).toMatchObject({ kind: 'unavailable', message: 'Coding engines are paused by your admin.' });
+  });
+
+  it('E8-9: a failed section load on an uncoded 5xx reads the section\'s own copy, with the reference', () => {
+    const error = toAccountsError(node(503, 'HTTP_SERVICE_UNAVAILABLE', STOCK_UPSTREAM));
+    render(
+      <Theme>
+        <LoadState load={{ status: 'error', error }} onRetry={() => undefined}>
+          {() => null}
+        </LoadState>
+      </Theme>,
+    );
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain(i18n.t('aiAccounts.common.unavailable'));
+    expect(alert.textContent).not.toContain('Something went wrong');
+    expect(screen.getByTestId('load-error-reference').textContent).toBe('Reference: req-7f3a');
+  });
+
+  it('E8-9: refusalText and the control plane keep the generic outage copy for a stock 5xx', () => {
+    expect(refusalText(t, SCHEDULE_REFUSALS, toHarnessError(node(500, 'INTERNAL_ERROR', STOCK_PLUMBING)))).toBe(
+      '<aiAccounts.common.failed> <aiAccounts.common.reference:req-7f3a>',
+    );
+    expect(toCpError(answered(500, { problem: { message: STOCK_PLUMBING } })).message).toBeNull();
+    expect(toCpError(answered(500, { problem: { code: 'CP_X', message: STOCK_PLUMBING } })).message).toBeNull();
+    expect(toCpError(answered(500, { problem: { message: 'The policy store is read-only during the upgrade.' } })).message).toBeNull();
+    expect(toCpError(answered(503, { problem: { code: 'CP_READ_ONLY', message: 'The policy store is read-only during the upgrade.' } })).message).toBe(
+      'The policy store is read-only during the upgrade.',
+    );
+  });
+});
+
+describe('only the body\'s own words are a reason', () => {
+  it('E8-10: a 403 whose words sit in `detail` reads them, never the client\'s stand-in', () => {
+    const error = toAccountsError(answered(403, { detail: { reasonCode: 'x', message: 'Ask your IT team to enable this.' } }));
+    expect(error.message).toBe('Ask your IT team to enable this.');
+    expect(error.message).not.toMatch(/You do not have permission/);
+  });
+});
+
 describe('the pages read the reason', () => {
   it('E8-4: a schedule save refused without a known code reads the server, then the reference', () => {
     const error = toHarnessError(node(403, 'HTTP_FORBIDDEN', 'Only the owner of this schedule can change it.'), true);
@@ -104,8 +168,8 @@ describe('the pages read the reason', () => {
     expect(failureText(t, toAccountsError(node(403, 'HTTP_FORBIDDEN', 'Engine choice is locked by your organization.')), 'x')).toBe(
       'Engine choice is locked by your organization. <aiAccounts.common.reference:req-7f3a>',
     );
-    expect(failureText(t, node(500, 'HTTP_INTERNAL', 'Something went wrong while PipesHub tried to save it.'), 'x')).toBe(
-      'Something went wrong while PipesHub tried to save it. <aiAccounts.common.reference:req-7f3a>',
+    expect(failureText(t, node(500, 'HTTP_INTERNAL_SERVER_ERROR', 'Something went wrong while PipesHub tried to save it.'), 'x')).toBe(
+      'x <aiAccounts.common.reference:req-7f3a>',
     );
     expect(failureText(t, new Error('boom'), 'fallback')).toBe('fallback');
   });

@@ -72,11 +72,27 @@ describe('DEEPROUTE: the org switch for handing long work to the coding engine',
   });
 
   it('AR-3: a failed save says why under the switch and keeps what was stored', async () => {
-    state.fail['PUT /admin/coding-engine'] = { statusCode: 500, message: 'The coding engine settings could not be saved.' };
+    state.fail['PUT /admin/coding-engine'] = {
+      statusCode: 500,
+      code: 'CODING_ENGINE_SETTINGS_READ_ONLY',
+      message: 'The coding engine settings are read-only during the upgrade.',
+    };
     render(<Theme><OrgAiAccess /></Theme>);
     fireEvent.click(await toggle());
-    expect(await screen.findByText('The coding engine settings could not be saved.')).toBeTruthy();
+    expect(await screen.findByText('The coding engine settings are read-only during the upgrade.')).toBeTruthy();
     expect((await toggle()).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('AR-3: a 5xx that names no reason of its own reads the page\'s copy, not the server\'s stock line', async () => {
+    state.fail['PUT /admin/coding-engine'] = {
+      statusCode: 500,
+      code: 'INTERNAL_ERROR',
+      message: "Something went wrong on PipesHub's side. Please try again; if it keeps happening, ask your admin for help.",
+    };
+    render(<Theme><OrgAiAccess /></Theme>);
+    fireEvent.click(await toggle());
+    expect(await screen.findByText('Something went wrong. Try again.')).toBeTruthy();
+    expect(screen.queryByText(/PipesHub's side/)).toBeNull();
   });
 
   it('AR-4: a server older than DEEPROUTE does not say, and never hands off on its own: it reads off', () => {

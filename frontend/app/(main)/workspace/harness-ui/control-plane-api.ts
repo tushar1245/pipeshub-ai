@@ -6,7 +6,7 @@
  */
 import { apiClient } from '@/lib/api';
 import { getUserFacingErrorMessage } from '@/lib/api/api-error';
-import { toAccountsError } from '../ai-accounts/api';
+import { isStockServerFailure, toAccountsError } from '../ai-accounts/api';
 import type { AccountsError } from '../ai-accounts/types';
 import { isObject, listOf, num, QUIET, strings, text, type Json } from './pick';
 
@@ -32,7 +32,10 @@ function problemOf(error: unknown): Json | null {
 function problemMessage(problem: Json | null, status: number | null): string | null {
   const message = text(problem?.message);
   if (status === null || message === null) return null;
-  return getUserFacingErrorMessage({ message }, '').trim() || null;
+  const readable = getUserFacingErrorMessage({ message }, '').trim();
+  // A 5xx problem says why only with a code of its own and words of its own; else the section's outage copy shows.
+  if (status >= 500 && (isStockServerFailure(readable) || text(problem?.code) === null)) return null;
+  return readable || null;
 }
 
 export function toCpError(error: unknown, write = false): CpError {
