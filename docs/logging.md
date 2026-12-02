@@ -319,6 +319,9 @@ the auth middleware bound.
   as on every `http.request.error`. A key the caller made up (an unknown field, a record key) is named, and a few rules quote
   an enum-like value the caller sent in `message` (a duplicate model id), as the 400 body does.
   `POST /oauth2/token` answers its own refusals (see the OAuth provider below).
+- Node: a relayed 4xx whose other fields were not sent as `error.details` (more than 4 levels deep, or over 4096 characters as
+  JSON; `libs/errors/backend-error.ts`) carries `reason=relayed_details_too_deep` or `relayed_details_too_large` on its
+  `http.request.error`. The fields themselves are not kept on the error, so they are never logged.
 - Node: `params` on `http.request.error` names the route's params: an id as sent (letters, digits, `._:-`, at most
   128), any other value (an email, a name, a file path) as `[not an id]`. A path param bound to a request field is
   bound only when it fits: an id field (`connector_id`, `kb_id`, …) takes an id, `connector_type` a name (letters,

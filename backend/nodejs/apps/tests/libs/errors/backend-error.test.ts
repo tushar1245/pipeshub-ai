@@ -895,6 +895,40 @@ describe('handleBackendError: a Python refusal reaches the reader as words', () 
       expect(metadataOf(result).relayedDetails).to.deep.equal({ currentUpdatedAt: 1, usedBy: ['a'] })
     })
 
+    it('an object with no words reads a top-level message beside it before the status text', () => {
+      const result = handleBackendError(
+        { statusCode: 409, data: { message: 'Reload the skill and try again.', detail: { currentUpdatedAt: 1 } } },
+        'update skill',
+      )
+      expect(result.message).to.equal('Reload the skill and try again.')
+      expect(metadataOf(result).relayedDetails).to.deep.equal({ currentUpdatedAt: 1 })
+    })
+
+    it('drops other fields too large to relay, and says why without their content', () => {
+      const result = handleBackendError(
+        { statusCode: 409, data: { detail: { message: 'Taken.', blob: 'x'.repeat(5000) } } },
+        'update skill',
+      )
+      expect(result.message).to.equal('Taken.')
+      expect(metadataOf(result)).to.not.have.property('relayedDetails')
+      expect(metadataOf(result).relayedDetailsDropped).to.equal('too_large')
+    })
+
+    it('drops other fields nested deeper than four levels, and keeps shallow ones', () => {
+      const deep = handleBackendError(
+        { statusCode: 409, data: { detail: { message: 'Taken.', a: { b: { c: { d: { e: 1 } } } } } } },
+        'update skill',
+      )
+      expect(metadataOf(deep)).to.not.have.property('relayedDetails')
+      expect(metadataOf(deep).relayedDetailsDropped).to.equal('too_deep')
+      const shallow = handleBackendError(
+        { statusCode: 409, data: { detail: { message: 'Taken.', a: { b: { c: { d: 1 } } } } } },
+        'update skill',
+      )
+      expect(metadataOf(shallow).relayedDetails).to.deep.equal({ a: { b: { c: { d: 1 } } } })
+      expect(metadataOf(shallow)).to.not.have.property('relayedDetailsDropped')
+    })
+
     it('a 429 with an object detail keeps its message, not JSON', () => {
       const result = handleBackendError(
         { statusCode: 429, data: { detail: { message: 'You have sent too many requests.', limit: 5 } } },

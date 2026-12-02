@@ -127,6 +127,18 @@ const omitAccessNotices = (
 
 const MAX_RELAYED_REASON_CHARS = 300;
 
+const DROPPED_DETAILS_REASONS = new Set(['too_large', 'too_deep']);
+
+const relayedDetailsDropped = (error: Error): string | undefined => {
+  const dropped: unknown =
+    error instanceof BaseError
+      ? error.metadata?.relayedDetailsDropped
+      : undefined;
+  return typeof dropped === 'string' && DROPPED_DETAILS_REASONS.has(dropped)
+    ? dropped
+    : undefined;
+};
+
 export class ErrorMiddleware {
   private static logger = Logger.getInstance({ service: 'ErrorMiddleware' });
 
@@ -252,6 +264,7 @@ export class ErrorMiddleware {
     // A refusal the route expects (a lost claim race, a role that may not write) is routine.
     const level =
       error instanceof ExpectedRefusalError ? 'info' : levelFor(errorClass);
+    const dropped = relayedDetailsDropped(error);
     this.logger[level]('http.request.error', {
       method: req.method,
       route: routeTemplate(req),
@@ -260,6 +273,8 @@ export class ErrorMiddleware {
       error_type: error.name,
       outcome: 'failure',
       event_name: 'http.request.error',
+      // A relayed refusal whose other fields were too large or deep to send (backend-error): the why, never the fields.
+      ...(dropped && { reason: `relayed_details_${dropped}` }),
       error,
       params: routeParams(req),
     });

@@ -1398,6 +1398,22 @@ describe('ErrorMiddleware: relayed details', () => {
     expect(body.error).to.not.have.property('details')
   })
 
+  it('fields too large to relay are not sent, and the failure line says so without them', () => {
+    const blob = 'secret-ish-'.repeat(500)
+    const { body } = answer(
+      handleBackendError({ response: { status: 409, data: { detail: { message: 'Taken.', blob } } } }, 'update skill'),
+    )
+    expect(body.error.message).to.equal('Taken.')
+    expect(body.error).to.not.have.property('details')
+    const logger = (ErrorMiddleware as any).logger
+    const line = [...logger.warn.getCalls(), ...logger.info.getCalls()].find(
+      (call: sinon.SinonSpyCall) => call.args[0] === 'http.request.error',
+    )
+    expect(line, 'http.request.error line').to.not.equal(undefined)
+    expect(line!.args[1].reason).to.equal('relayed_details_too_large')
+    expect(JSON.stringify(line!.args[1].error.metadata ?? {})).to.not.include('secret-ish-')
+  })
+
   it('a domain error keeps its own publicDetails', () => {
     const { body } = answer(new TestDomainError(409, 'CONVERSATION_BUSY', { runId: 'r1' }, { relayedDetails: { other: 1 } }))
     expect(body.error.details).to.deep.equal({ runId: 'r1' })

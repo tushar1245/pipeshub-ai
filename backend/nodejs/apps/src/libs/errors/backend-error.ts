@@ -151,19 +151,61 @@ const validationFieldErrors = (
 // Already in the answer as `message` and `reasonCode`.
 const RELAYED_ELSEWHERE = new Set(['message', 'reasonCode', 'code']);
 
+// Past these, a refusal's other fields are not relayed: `error.details` is for a client to act on
+// (a timestamp, a list of names), not a copy of a service's state.
+const MAX_RELAYED_DETAILS_CHARS = 4096;
+const MAX_RELAYED_DETAILS_DEPTH = 4;
+
+/** Why a refusal's other fields were not relayed; the error middleware logs it as `reason`. */
+export type RelayedDetailsDropped = 'too_large' | 'too_deep';
+
+// Levels of objects and arrays in `value`, the value itself counted as one.
+const nestingDepth = (value: unknown, limit: number): number => {
+  if (typeof value !== 'object' || value === null) return 0;
+  if (limit <= 0) return 1;
+  let deepest = 0;
+  for (const child of Object.values(value)) {
+    deepest = Math.max(deepest, nestingDepth(child, limit - 1));
+    if (deepest >= limit) break;
+  }
+  return 1 + deepest;
+};
+
+const serialisedLength = (value: Indexed): number => {
+  try {
+    return JSON.stringify(value).length;
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+};
+
 /**
  * The other fields of a 4xx's object `detail` (`currentUpdatedAt`,
  * `usedByAgents`, `blockers`), so a client can still act on them: the error
- * middleware sends them as `error.details`.
+ * middleware sends them as `error.details`. Fields nested deeper than
+ * MAX_RELAYED_DETAILS_DEPTH or longer than MAX_RELAYED_DETAILS_CHARS as JSON are
+ * dropped whole, with only the reason kept.
  */
-const relayedDetails = (detail: unknown): Indexed | undefined => {
-  if (Array.isArray(detail)) return undefined;
+const relayedDetails = (
+  detail: unknown,
+): { details?: Indexed; dropped?: RelayedDetailsDropped } => {
+  if (Array.isArray(detail)) return {};
   const record = asRecord(detail);
-  if (!record) return undefined;
+  if (!record) return {};
   const rest = Object.fromEntries(
     Object.entries(record).filter(([key]) => !RELAYED_ELSEWHERE.has(key)),
   );
-  return Object.keys(rest).length > 0 ? rest : undefined;
+  if (Object.keys(rest).length === 0) return {};
+  if (
+    nestingDepth(rest, MAX_RELAYED_DETAILS_DEPTH + 1) >
+    MAX_RELAYED_DETAILS_DEPTH
+  ) {
+    return { dropped: 'too_deep' };
+  }
+  if (serialisedLength(rest) > MAX_RELAYED_DETAILS_CHARS) {
+    return { dropped: 'too_large' };
+  }
+  return { details: rest };
 };
 
 // The error middleware relays this as the Retry-After header.
@@ -469,10 +511,16 @@ export const handleBackendError = (
   }
 
   const refusal = relayedRefusal(data);
-  // An object detail with no words of its own falls back like an absent one.
+  // An object detail with no words of its own falls back to the words beside
+  // it in the body, then like an absent one.
+  const wordsBesideDetail =
+    asRecord(bodyDetail) && !Array.isArray(bodyDetail)
+      ? (asText(data?.reason) ?? asText(data?.message))
+      : undefined;
   const errorDetail =
     refusal?.message ??
     detailText(bodyDetail) ??
+    wordsBesideDetail ??
     fallbackDetail ??
     STATUS_CODES[statusCode] ??
     'Unknown error';
@@ -482,13 +530,14 @@ export const handleBackendError = (
   // What a 4xx answer carries besides its sentence: the fields a form marks,
   // and the refusal's other fields.
   const fieldErrors = validationFieldErrors(data?.detail);
-  const details = relayedDetails(data?.detail);
+  const { details, dropped } = relayedDetails(data?.detail);
   const refused: ErrorMetadata | undefined =
-    coded || fieldErrors || details
+    coded || fieldErrors || details || dropped
       ? {
           ...coded,
           ...(fieldErrors && { fieldErrors }),
           ...(details && { relayedDetails: details }),
+          ...(dropped && { relayedDetailsDropped: dropped }),
         }
       : undefined;
 
