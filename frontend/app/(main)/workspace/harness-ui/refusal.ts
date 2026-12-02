@@ -52,13 +52,13 @@ export async function harnessCall<T>(run: () => Promise<T>, write = false): Prom
 
 /**
  * The sentence for a refusal: the feature's copy for its code (and, on a write, the server's words); else the
- * server's own reason when it sent a readable one; else the generic copy. Both of the last two carry the
- * reference the server logged the failure under.
+ * server's own reason when it sent a readable one; else the generic copy. Each carries the reference the
+ * server logged the failure under.
  */
 export function refusalText(t: TFunction, copy: Readonly<Record<string, string>>, error: HarnessError): string {
   const key = error.code !== null ? copy[error.code] : undefined;
   if (key !== undefined) {
-    return error.kind === 'invalid' && error.message ? `${t(key)} ${error.message}` : t(key);
+    return withReference(t, error.kind === 'invalid' && error.message ? `${t(key)} ${error.message}` : t(key), error.requestId);
   }
   if (error.message) return withReference(t, error.message, error.requestId);
   return withReference(t, genericText(t, error), error.requestId);

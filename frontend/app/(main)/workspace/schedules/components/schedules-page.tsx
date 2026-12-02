@@ -78,7 +78,8 @@ export function SchedulesPage() {
 
   useEffect(() => {
     if (!creating) return;
-    void ApprovalsDirectory.searchAgents('')
+    // No inline error here: an empty list is all the page shows, so the failure keeps its toast.
+    void ApprovalsDirectory.searchAgents('', { quiet: false })
       .then(setAgents)
       .catch(() => setAgents([]));
   }, [creating]);

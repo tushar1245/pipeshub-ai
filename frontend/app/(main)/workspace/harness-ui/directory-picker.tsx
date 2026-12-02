@@ -18,6 +18,7 @@ export function DirectoryPicker({
   onPick,
 }: {
   label: string;
+  /** A quiet call (`suppressErrorToast`, as `ApprovalsDirectory`'s searches are): the picker shows its failure inline. */
   search: (query: string) => Promise<DirectoryOption[]>;
   exclude: string[];
   onPick: (option: DirectoryOption) => void;

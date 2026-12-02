@@ -2,11 +2,21 @@
 
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { Switch, Text } from '@radix-ui/themes';
 import { SettingsRow } from '../../components/settings-row';
 import { SettingsSection } from '../../components/settings-section';
 import { failureText } from '../../ai-accounts/failure-text';
+import { isHarnessError, refusalText } from '../../harness-ui/refusal';
+import { MEMORY_REFUSALS } from '../api';
 import { useMemoriesStore } from '../store';
+
+/** A memory code's translated copy when the refusal names one, else the server's reason or the switch's own copy. */
+function switchFailureText(t: TFunction, caught: unknown, fallback: string): string {
+  return isHarnessError(caught) && caught.code !== null && Object.prototype.hasOwnProperty.call(MEMORY_REFUSALS, caught.code)
+    ? refusalText(t, MEMORY_REFUSALS, caught)
+    : failureText(t, caught, fallback);
+}
 
 /**
  * The person's own memory switch, at the top of their Memories page: on by
@@ -26,7 +36,7 @@ export function RememberSwitch() {
     try {
       await setRemember(next);
     } catch (caught) {
-      setFailed(failureText(t, caught, t('memories.remember.failed')));
+      setFailed(switchFailureText(t, caught, t('memories.remember.failed')));
     } finally {
       setSaving(false);
     }
@@ -46,7 +56,7 @@ export function RememberSwitch() {
       </SettingsRow>
       {remember.status === 'error' && (
         <Text size="1" as="p" role="alert" style={{ color: 'var(--red-11)', marginTop: 'var(--space-2)' }}>
-          {failureText(t, remember.error, t('memories.remember.unavailable'))}
+          {switchFailureText(t, remember.error, t('memories.remember.unavailable'))}
         </Text>
       )}
       {failed !== null && (

@@ -10,16 +10,19 @@ import type { DirectoryOption } from './types';
 
 const LIMIT = 20;
 
+/** A search's failure is shown by its picker, next to the field, so it never also toasts. */
+const QUIET = { suppressErrorToast: true } as const;
+
 export const ApprovalsDirectory = {
   async searchGroups(search: string): Promise<DirectoryOption[]> {
-    const { groups } = await GroupsApi.listGroups({ page: 1, limit: LIMIT, ...(search ? { search } : {}) });
+    const { groups } = await GroupsApi.listGroups({ page: 1, limit: LIMIT, ...(search ? { search } : {}) }, QUIET);
     return groups.map((group) => ({ id: group._id, name: group.name }));
   },
 
   async searchUsers(search: string): Promise<DirectoryOption[]> {
     const { users } = await UsersApi.listUsers(
       { page: 1, limit: LIMIT, ...(search ? { search } : {}) },
-      { suppressErrorToast: true },
+      QUIET,
     );
     return users.map((user) => ({
       id: user.userId,
@@ -28,8 +31,12 @@ export const ApprovalsDirectory = {
     }));
   },
 
-  async searchAgents(search: string): Promise<DirectoryOption[]> {
-    const { agents } = await AgentsApi.getAgents({ page: 1, limit: LIMIT, ...(search ? { search } : {}) });
+  /** `quiet: false` for a caller with no inline error of its own, so the failure still toasts. */
+  async searchAgents(search: string, { quiet = true }: { quiet?: boolean } = {}): Promise<DirectoryOption[]> {
+    const { agents } = await AgentsApi.getAgents(
+      { page: 1, limit: LIMIT, ...(search ? { search } : {}) },
+      quiet ? QUIET : undefined,
+    );
     return agents.map((agent) => ({ id: agent._key || agent.id, name: agent.name }));
   },
 

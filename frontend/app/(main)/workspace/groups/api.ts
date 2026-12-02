@@ -15,8 +15,8 @@ export const GroupsApi = {
     search?: string;
     createdAfter?: string;
     createdBefore?: string;
-  }): Promise<{ groups: Group[]; totalCount: number }> {
-    const { data } = await apiClient.get<GroupsListResponse>(BASE_URL, { params });
+  }, options?: { suppressErrorToast?: boolean }): Promise<{ groups: Group[]; totalCount: number }> {
+    const { data } = await apiClient.get<GroupsListResponse>(BASE_URL, { params, suppressErrorToast: options?.suppressErrorToast });
     return {
       groups: data.groups ?? [],
       totalCount: data.pagination?.totalCount ?? data.groups?.length ?? 0,

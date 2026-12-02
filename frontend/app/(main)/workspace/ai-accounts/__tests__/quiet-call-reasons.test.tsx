@@ -21,12 +21,14 @@ import { SCHEDULE_REFUSALS } from '../../schedules/copy';
 import { MEMORY_REFUSALS } from '../../memories/api';
 import { RememberSwitch } from '../../memories/components/remember-switch';
 import { useMemoriesStore } from '../../memories/store';
+import { ApprovalsDirectory } from '../../approvals/directory';
 
 vi.mock('@/lib/api', () => ({
   apiClient: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }));
 
 const put = vi.mocked(apiClient.put);
+const get = vi.mocked(apiClient.get);
 
 /** What `apiClient` rejects with: `processError` over the AxiosError of a real answer. */
 function answered(status: number, data: unknown) {
@@ -158,7 +160,7 @@ describe('the pages read the reason', () => {
 
   it('E8-5: a known code keeps its translated copy; no reason keeps the generic copy and the reference', () => {
     const known = toHarnessError(node(404, 'HTTP_AGENT_HARNESS_MEMORY_NOT_FOUND', 'Memory m1 not found'), true);
-    expect(refusalText(t, MEMORY_REFUSALS, known)).toBe('<memories.refusal.notFound>');
+    expect(refusalText(t, MEMORY_REFUSALS, known)).toBe('<memories.refusal.notFound> <aiAccounts.common.reference:req-7f3a>');
     expect(refusalText(t, MEMORY_REFUSALS, toHarnessError(answered(403, { error: { code: 'HTTP_FORBIDDEN', message: '', requestId: 'req-1' } })))).toBe(
       '<aiAccounts.common.forbidden> <aiAccounts.common.reference:req-1>',
     );
@@ -201,5 +203,45 @@ describe('the pages read the reason', () => {
     await waitFor(() =>
       expect(screen.getByRole('alert').textContent).toBe('Memory is turned off for your organization. Reference: req-7f3a'),
     );
+  });
+});
+
+describe('follow-ups: the reference with known copy, the switch\'s codes, one place for a search failure', () => {
+  it('E8-11: a known code\'s translated copy keeps the reference, on a write with the server\'s words too', () => {
+    const invalid = toHarnessError(node(400, 'HTTP_AGENT_HARNESS_SCHEDULE_INVALID', 'The cron field is not valid.', 'req-9'), true);
+    expect(refusalText(t, SCHEDULE_REFUSALS, invalid)).toBe(
+      '<schedules.refusal.invalid> The cron field is not valid. <aiAccounts.common.reference:req-9>',
+    );
+    const noReference = toHarnessError(answered(404, { error: { code: 'HTTP_AGENT_HARNESS_MEMORY_NOT_FOUND', message: 'x' } }), true);
+    expect(refusalText(t, MEMORY_REFUSALS, noReference)).toBe('<memories.refusal.notFound>');
+  });
+
+  it('E8-12: the memory switch reads a MEMORY_* code in the reader\'s language, with the reference', async () => {
+    useMemoriesStore.setState({ remember: { status: 'ready', data: true } });
+    put.mockRejectedValueOnce(node(403, 'HTTP_AGENT_HARNESS_MEMORY_WRITE_NOT_GRANTED', 'Server words in English.'));
+    render(
+      <Theme>
+        <RememberSwitch />
+      </Theme>,
+    );
+    fireEvent.click(screen.getByRole('switch', { name: 'Remember things about me' }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe(
+        'Memories can only be changed by you, not by a connected app. Reference: req-7f3a',
+      ),
+    );
+  });
+
+  it('E8-13: the directory searches a picker runs are quiet; the schedules page keeps its toast', async () => {
+    get.mockRejectedValue(node(500, 'INTERNAL_ERROR', 'x'));
+    const quietOf = () => (get.mock.calls.at(-1)?.[1] as { suppressErrorToast?: boolean } | undefined)?.suppressErrorToast;
+    await expect(ApprovalsDirectory.searchGroups('a')).rejects.toBeTruthy();
+    expect(quietOf()).toBe(true);
+    await expect(ApprovalsDirectory.searchUsers('a')).rejects.toBeTruthy();
+    expect(quietOf()).toBe(true);
+    await expect(ApprovalsDirectory.searchAgents('a')).rejects.toBeTruthy();
+    expect(quietOf()).toBe(true);
+    await expect(ApprovalsDirectory.searchAgents('', { quiet: false })).rejects.toBeTruthy();
+    expect(quietOf()).toBeFalsy();
   });
 });
