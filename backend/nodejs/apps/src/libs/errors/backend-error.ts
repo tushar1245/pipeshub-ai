@@ -51,19 +51,37 @@ const fieldLabel = (name: string): string => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-// The field one FastAPI validation entry is about: `loc` without the request part, dot-separated.
+/**
+ * The field one FastAPI validation entry is about, dot-separated. A body field
+ * is named as the form sent it (`email`); any other request part stays in front
+ * (`query.limit`, `path.name`), as Node's own validation names it, so a form
+ * never marks its body field for a query or path value of the same name.
+ */
 const validationField = (loc: unknown): string | undefined => {
   if (!Array.isArray(loc)) return undefined;
   const parts = loc.filter(
     (part): part is string | number =>
       typeof part === 'string' || typeof part === 'number',
   );
-  if (typeof parts[0] === 'string' && REQUEST_PARTS.has(parts[0])) {
-    parts.shift();
-  }
-  return parts.some((part) => typeof part === 'string')
-    ? parts.join('.')
-    : undefined;
+  const head = parts[0];
+  const part =
+    typeof head === 'string' && REQUEST_PARTS.has(head) ? head : undefined;
+  if (part) parts.shift();
+  if (!parts.some((p) => typeof p === 'string')) return undefined;
+  const field = parts.join('.');
+  return part && part !== 'body' ? `${part}.${field}` : field;
+};
+
+// Whether `sentence` names `label` as words of their own: "valid" does not name `id`.
+const words = (text: string): string =>
+  text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .join(' ');
+const namesLabel = (sentence: string, label: string): boolean => {
+  const wanted = words(label);
+  return wanted !== '' && ` ${words(sentence)} `.includes(` ${wanted} `);
 };
 
 /**
@@ -82,9 +100,7 @@ const validationEntryText = (entry: unknown): string | undefined => {
     .find((part) => !/^\d+$/.test(part));
   if (!name) return msg;
   const label = fieldLabel(name);
-  return msg.toLowerCase().includes(label.toLowerCase())
-    ? msg
-    : `${label}: ${msg}`;
+  return namesLabel(msg, label) ? msg : `${label}: ${msg}`;
 };
 
 /**

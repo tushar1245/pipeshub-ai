@@ -969,6 +969,38 @@ describe('handleBackendError: a Python refusal reaches the reader as words', () 
       ])
     })
 
+    it('names a field whose name only appears inside another word of the sentence', () => {
+      const result = handleBackendError(
+        { statusCode: 422, data: { detail: [{ loc: ['body', 'id'], msg: 'Input should be a valid integer' }] } },
+        'save',
+      )
+      expect(result.message).to.equal('Id: Input should be a valid integer')
+    })
+
+    it('keeps the request part of a query or path field, so a form never marks a body field of the same name', () => {
+      const result = handleBackendError(
+        {
+          statusCode: 422,
+          data: {
+            detail: [
+              { loc: ['query', 'limit'], msg: 'Input should be less than or equal to 100' },
+              { loc: ['path', 'name'], msg: 'String should match pattern' },
+              { loc: ['body', 'name'], msg: 'Field required' },
+            ],
+          },
+        },
+        'save',
+      )
+      expect(result.message).to.equal(
+        'Limit: Input should be less than or equal to 100; Name: String should match pattern; Name: Field required',
+      )
+      expect(metadataOf(result).fieldErrors).to.deep.equal([
+        { field: 'query.limit', message: 'Input should be less than or equal to 100' },
+        { field: 'path.name', message: 'String should match pattern' },
+        { field: 'name', message: 'Field required' },
+      ])
+    })
+
     it('an entry with no field keeps its sentence and adds no field error', () => {
       const result = handleBackendError(
         { statusCode: 422, data: { detail: [{ loc: ['body'], msg: 'The request couldn\'t be read.' }] } },
