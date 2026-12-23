@@ -124,6 +124,8 @@ RESOLUTION_QUALIFIER = "qualifier"
 RESOLUTION_MODULE = "module-import"
 RESOLUTION_TYPE = "receiver-type"
 RESOLUTION_NAME = "name-heuristic"
+# A call on a value of unknown type, matched to the few methods of that name (experiment, CG_AB_UNTYPED_MAX).
+GUESSED_CALL = "GUESSED_CALL"
 RESOLUTION_EXTENSION = "extension-method"
 # `opts.onClick()`: a call through a function-typed property runs whatever was
 # assigned to it, so the property is not the code that runs. Kept for "who
@@ -1244,6 +1246,13 @@ class _Builder:
                     # exists nowhere in the repo.
                     self.result.external_refs += 1
                     self._note_external(block_id, relation, resolution)
+                elif relation == RecordRelations.CALLS.value and (
+                        guesses := self._untyped_member_guess(name, call_file, family)):
+                    for one in guesses:
+                        # Its own relation: callers and impact read CALLS only, so a guess never reaches them.
+                        self._add_edge(self._source_key(block_id, fact), self._block_key(one), GUESSED_CALL,
+                                       confidence=CONFIDENCE_INFERRED, line=fact.get("line"),
+                                       resolution=RESOLUTION_NAME, context=fact.get("context"))
                 else:
                     self.result.unresolved += 1
                 continue
@@ -1450,6 +1459,21 @@ class _Builder:
             if row and row.name == name and block_id not in self.index.shadowed:
                 return block_id
         return None
+
+    def _untyped_member_guess(self, name: str, call_file: str, family: Any) -> list[str]:
+        """`node.as_sql()` on a value no type places: the methods of that name, when there are few.
+
+        shortcut: experiment switch (CG_AB_UNTYPED_MAX, 0 = off); a name with more definitions stays unresolved.
+        """
+        limit = env_int("CG_AB_UNTYPED_MAX", 0)
+        if limit <= 0:
+            return []
+        test_call = is_test_path(call_file)
+        found = [c for c in self.index.candidates(name)
+                 if c in self.index.callable_blocks and self.index.rows[c].parent_block_id
+                 and self.index.family_by_block[c] == family
+                 and (test_call or not is_test_path(self.index.file_by_block[c] or ""))]
+        return found if len(found) <= limit else []
 
     def _through_wrapper(self, name: str, record_id: str, call_file: str, family: str | None,
                          line: int | None) -> tuple[bool, str | None]:

@@ -107,9 +107,9 @@ class TestDepth:
         graph = Endless()
         result = await _path(graph, max_depth=99)
         assert result["found"] is False and result["searched_hops"] == MAX_PATH_DEPTH
-        # One query per hop, capped, and once more from the far end when the
-        # forward search finds nothing.
-        assert graph.calls == 2 * MAX_PATH_DEPTH
+        # One query per hop, capped: four forward passes (calls, with dispatch, with guessed calls, every
+        # relation) and once more from the far end when the forward search finds nothing.
+        assert graph.calls == 5 * MAX_PATH_DEPTH
 
     async def test_a_depth_short_of_the_path_misses(self, graph) -> None:
         assert (await _path(graph, max_depth=2))["found"] is False
